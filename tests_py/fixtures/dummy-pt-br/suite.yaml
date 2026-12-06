@@ -1,0 +1,5 @@
+# DUMMY fixture: invented placeholder cases for tests. Not a real language pilot.
+language: pt-BR
+language_name: Brazilian Portuguese
+comparison_language: en
+comparison_language_name: English

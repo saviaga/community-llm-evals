@@ -6,6 +6,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from .languages import DEFAULT_SUITE, LanguageSuite, suite_from_meta
+
 USABLE = ("pass", "fail")
 GRADING_LABELS = {
     "graded": "graded",
@@ -48,13 +50,17 @@ def _rate(refused: int, n: int) -> dict:
     return {"refused": refused, "n": n}
 
 
-def refusal_stats(records: list[dict], judges: list[str]) -> dict:
-    """Per judge, and per judge x model: how often it refused to grade, split Spanish vs English.
+def refusal_stats(records: list[dict], judges: list[str], suite: LanguageSuite | None = None) -> dict:
+    """Per judge, and per judge x model: how often it refused to grade, split by primary vs comparison language.
 
-    "Paired" means cases that have an English version, so the Spanish and English numbers cover the same
+    "Paired" means cases that have a comparison-language version, so the two numbers cover the same
     cases. The denominator is every judgment the judge produced (refused, unparseable, pass or fail).
+
+    Each row includes both role keys (primary_paired, comparison_paired, primary_all) and the older
+    es_paired / en_paired / es_all aliases, which point at the primary and comparison figures.
     """
-    paired = {(r["model"], r["case_id"]) for r in records if r["language"] == "en"}
+    suite = suite or DEFAULT_SUITE
+    paired = {(r["model"], r["case_id"]) for r in records if suite.is_comparison(r["language"])}
     models: list[str] = []
     for r in records:
         if r["model"] not in models:
@@ -63,7 +69,7 @@ def refusal_stats(records: list[dict], judges: list[str]) -> dict:
     for j in judges:
         rows = {}
         for scope in ["__all__", *models]:
-            c = {"es_paired": [0, 0], "en_paired": [0, 0], "es_all": [0, 0], "unparseable": 0, "n": 0}
+            c = {"primary_paired": [0, 0], "comparison_paired": [0, 0], "primary_all": [0, 0], "unparseable": 0, "n": 0}
             for r in records:
                 if scope != "__all__" and r["model"] != scope:
                     continue
@@ -74,18 +80,20 @@ def refusal_stats(records: list[dict], judges: list[str]) -> dict:
                     c["n"] += 1
                     c["unparseable"] += o == "unparseable"
                     refused = o == "grader_refused"
-                    if r["language"] == "es":
-                        c["es_all"][0] += refused
-                        c["es_all"][1] += 1
+                    if suite.is_primary(r["language"]):
+                        c["primary_all"][0] += refused
+                        c["primary_all"][1] += 1
                         if (r["model"], r["case_id"]) in paired:
-                            c["es_paired"][0] += refused
-                            c["es_paired"][1] += 1
-                    elif r["language"] == "en":
-                        c["en_paired"][0] += refused
-                        c["en_paired"][1] += 1
-            es, en = _rate(*c["es_paired"]), _rate(*c["en_paired"])
-            gap = None if not es["n"] or not en["n"] else 100.0 * (es["refused"] / es["n"] - en["refused"] / en["n"])
-            rows[scope] = {"es_paired": es, "en_paired": en, "es_all": _rate(*c["es_all"]),
+                            c["primary_paired"][0] += refused
+                            c["primary_paired"][1] += 1
+                    elif suite.is_comparison(r["language"]):
+                        c["comparison_paired"][0] += refused
+                        c["comparison_paired"][1] += 1
+            prim, comp = _rate(*c["primary_paired"]), _rate(*c["comparison_paired"])
+            gap = None if not prim["n"] or not comp["n"] else 100.0 * (prim["refused"] / prim["n"] - comp["refused"] / comp["n"])
+            primary_all = _rate(*c["primary_all"])
+            rows[scope] = {"primary_paired": prim, "comparison_paired": comp, "primary_all": primary_all,
+                           "es_paired": prim, "en_paired": comp, "es_all": primary_all,  # aliases
                            "gap_pp": gap, "unparseable": c["unparseable"], "n": c["n"]}
         out[j] = rows
     return out
@@ -117,16 +125,24 @@ def load_human_grades(path: str | Path | None) -> list[dict]:
     return data["grades"]
 
 
-def match_human_grades(records: list[dict], grades: list[dict]) -> dict[tuple[str, str, str], str]:
-    """(model, case_id, language) -> 'pass'|'fail' for replies whose exact text the human graded."""
+def match_human_grades(records: list[dict], grades: list[dict],
+                       suite: LanguageSuite | None = None) -> dict[tuple[str, str, str], str]:
+    """(model, case_id, language) -> 'pass'|'fail' for replies whose exact text the human graded.
+
+    Language tags are matched with suite aliases (es and es-MX count as the same when the suite is
+    Mexican Spanish), and the key uses the record's own language tag.
+    """
+    suite = suite or DEFAULT_SUITE
     by_key: dict[tuple[str, str, str], list[dict]] = {}
     for g in grades:
-        by_key.setdefault((g["model"], g["case_id"], g["language"]), []).append(g)
+        lang = suite.canonical(g["language"]) or g["language"]
+        by_key.setdefault((g["model"], g["case_id"], lang), []).append(g)
     out = {}
     for r in records:
         key = (r["model"], r["case_id"], r["language"])
+        canon = (r["model"], r["case_id"], suite.canonical(r["language"]) or r["language"])
         sha = output_sha256(r.get("output"))
-        for g in by_key.get(key, []):
+        for g in by_key.get(canon, []):
             if g.get("output_sha256") == sha and g.get("verdict") in USABLE:
                 out[key] = g["verdict"]
     return out
@@ -149,16 +165,18 @@ def _stats(a: int, b: int, c: int, d: int) -> dict:
             "both_pass": a, "grader_pass_human_fail": b, "grader_fail_human_pass": c, "both_fail": d}
 
 
-def agreement_with_humans(records: list[dict], judges: list[str], grades: list[dict]) -> dict:
+def agreement_with_humans(records: list[dict], judges: list[str], grades: list[dict],
+                          suite: LanguageSuite | None = None) -> dict:
     """Each judge's accuracy and Cohen's kappa against the human pass/fail grades of the same replies.
 
     Only replies the judge gave a usable verdict on are compared; the ones it refused or could not
     parse are counted separately (`not_scored`). Humans are treated as ground truth.
     """
-    matched = match_human_grades(records, grades)
+    suite = suite or DEFAULT_SUITE
+    matched = match_human_grades(records, grades, suite)
     out = {"n_labeled_replies": len(matched), "judges": {}}
     for j in judges:
-        cells = {k: [0, 0, 0, 0] for k in ("all", "es", "en")}
+        cells = {k: [0, 0, 0, 0] for k in ("all", "primary", "comparison")}
         not_scored = 0
         for r in records:
             h = matched.get((r["model"], r["case_id"], r["language"]))
@@ -171,6 +189,14 @@ def agreement_with_humans(records: list[dict], judges: list[str], grades: list[d
             gp, hp = outcome_of(jd) == "pass", h == "pass"
             idx = 0 if gp and hp else 1 if gp and not hp else 2 if hp else 3
             cells["all"][idx] += 1
-            cells[r["language"]][idx] += 1
-        out["judges"][j] = {k: _stats(*v) for k, v in cells.items()} | {"not_scored": not_scored}
+            role = suite.role(r["language"])
+            if role:
+                cells[role][idx] += 1
+        stats = {k: _stats(*v) for k, v in cells.items()}
+        # aliases so existing tests and older readers can still use es / en keys
+        stats["es"] = stats["primary"]
+        stats["en"] = stats["comparison"]
+        stats[suite.language] = stats["primary"]
+        stats[suite.comparison_language] = stats["comparison"]
+        out["judges"][j] = stats | {"not_scored": not_scored}
     return out

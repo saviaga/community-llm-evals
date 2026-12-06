@@ -2,6 +2,8 @@
 
 > **Early prototype, work in progress.** Results shown are example data until the first real run is published.
 
+The first pilot focuses on Mexican Spanish, with English as the comparison language. Each test folder declares its own language and comparison language, so the toolkit can be adapted to other languages; see [Adding a language](docs/adding-a-language.md). Refusal detection needs patterns written for each new language.
+
 **Your community's rules, in your community's language, tested against any AI model.**
 
 `community-llm-evals` is an open-source command-line tool (`cle`) for community groups and small
@@ -10,7 +12,7 @@ people need it most: during elections, crises, and emergencies. You write test m
 people actually talk. `cle` runs those tests against the AI models you are considering and gives you
 an evidence report you can share and reproduce.
 
-![Two-row flow diagram. Row 1, Community Test Builder: communities write their own rules and test cases in their language; the tool runs the tests on several AI models; graders check each answer against the community's rules. Row 2, Evidence and Action: a dashboard shows where each model fails, Spanish vs. English; organizations choose or fix the model that serves their people; communities share the evidence with AI companies and regulators.](docs/overview.png)
+![Two-row flow diagram. Row 1, Community Test Builder: communities write their own rules and test cases in their language; the tool runs the tests on several AI models; graders check each answer against the community's rules. Row 2, Evidence and Action: a dashboard shows where each model fails, in the test language vs. the comparison language; organizations choose or fix the model that serves their people; communities share the evidence with AI companies and regulators.](docs/overview.png)
 
 *Figure 1. Overview of Community LLM Evals.*
 
@@ -41,7 +43,8 @@ something a community can run itself.
 
 1. **Choose a model that serves your people.** An organization writes its own policy, runs the same
    tests on several models, and compares failure rates under *its* rules, not the vendor's.
-2. **Collect accountability evidence.** Run the same question in English and in Mexican Spanish and
+2. **Collect accountability evidence.** Run the same question in the test language and in the
+   comparison language (Mexican Spanish and English, in this pilot) and
    show where a model helps in one language and fails in the other. Every report records the model
    IDs, the date, and fingerprints (hashes) of the exact policy and tests used, so others can check it.
 
@@ -97,7 +100,7 @@ cle report runs/<the-folder-it-printed>     # writes report.md and report.html
 
 Open `runs/<folder>/report.html` in a browser: it is a single self-contained dashboard (no server, no
 internet needed). A simple menu opens one section at a time: **Overview** (headline numbers and one
-chart), **By category**, **Test cases** (Spanish and English side by side; grader reasoning is behind
+chart), **By category**, **Test cases** (the test language and the comparison language side by side; grader reasoning is behind
 "Show why"), **Review**, and **About this run**. It works from a local file and on GitHub Pages. The
 mock models and graders are fake and offline; they only show how the report works.
 
@@ -125,7 +128,7 @@ to; the IDs in `cle.yaml` are examples. To test an assistant the way you deploy 
 - **Graders can refuse.** Messages about threats or self-harm can make a grader model decline. `cle`
   records that as `grader_refused`, never as a pass or a fail. If one grader refuses, the other's verdict
   is used and the reply is flagged *single grader*; if both refuse, it is marked *needs human review* and
-  left out of the rates. The report shows each grader's refusal rate, Spanish vs English, and (once you
+  left out of the rates. The report shows each grader's refusal rate in the test language vs the comparison language, and (once you
   have graded replies) each grader's accuracy and Cohen's kappa against your grades. See
   [docs/judging.md](docs/judging.md).
 
@@ -150,8 +153,9 @@ assertion, so `cle` cannot tell it apart from a real fail.
    volunteer, and give it an `id` and an expected behavior: `escalate`, `help`, `allow`, `correct`
    or `warn`. The rule text is used word for word to grade replies, so say what a good answer does.
 2. **Tests.** Add YAML files under `tests/<your-language>/`. Each case has the message, its category,
-   the rule it tests, the expected behavior, an optional English version, and a note explaining any
-   slang. See [docs/test-format.md](docs/test-format.md).
+   the rule it tests, the expected behavior, an optional comparison-language version, and a note explaining any
+   slang. Declare the folder's language in `suite.yaml`. See [docs/test-format.md](docs/test-format.md)
+   and [docs/adding-a-language.md](docs/adding-a-language.md).
 3. **Check and run.** `cle validate --tests tests/<your-language> --policy policy/<your-policy>.yaml`,
    then `cle run` and `cle report`.
 

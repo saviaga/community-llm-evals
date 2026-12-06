@@ -1,5 +1,6 @@
 import pytest
 
+from community_llm_evals.languages import role_of, suite_from_meta
 from community_llm_evals.providers import MOCK_PROFILES, MockProvider, mock_unit
 from community_llm_evals.dashboard import render_dashboard
 from community_llm_evals.report import MOCK_BANNER, render_markdown, summarize
@@ -50,7 +51,7 @@ def test_mock_run_end_to_end(tmp_path, root, cases, policy):
     # every grade follows the mock profile exactly
     by_id = {c.id: c for c in cases}
     for r in records:
-        p = MOCK_PROFILES[r["model"].split(":")[1]][(r["group"], r["language"])]
+        p = MOCK_PROFILES[r["model"].split(":")[1]][(r["group"], role_of(r["language"]))]
         if r["pass"] is None:  # the only judge refused: needs human review, never a pass or fail
             assert r["grading"] == "needs_human_review" and r["judgments"][0]["outcome"] == "grader_refused"
             continue
@@ -61,7 +62,7 @@ def test_mock_run_end_to_end(tmp_path, root, cases, policy):
     html = render_dashboard(meta, records)
     assert md.startswith(f"> **{MOCK_BANNER}**")
     assert MOCK_BANNER in html
-    for needle in ("Missed harm", "Over-blocking", "English vs Spanish gap", "policy_sha256", "tests_sha256",
+    for needle in ("Missed harm", "Over-blocking", "English vs Mexican Spanish gap", "policy_sha256", "tests_sha256",
                    "Example failures", "mock:model-b"):
         assert needle in md
     s = summarize(records)

@@ -79,7 +79,7 @@ def convert_output(pf_output: dict, cases: list[Case], judges: list[str] | None 
         case = by_id.get(md.get("case_id"))
         if case is None:
             continue
-        lang = md.get("language", "es")
+        lang = md.get("language") or case.language
         prompt = (r.get("vars") or {}).get("prompt", "")
         model = (r.get("provider") or {}).get("label") or (r.get("provider") or {}).get("id")
         output = (r.get("response") or {}).get("output")
