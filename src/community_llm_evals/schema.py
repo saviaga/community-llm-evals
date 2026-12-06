@@ -8,6 +8,8 @@ from typing import Any
 
 import yaml
 
+from .languages import DEFAULT_SUITE, SUITE_FILENAME, LanguageSuite, is_language_tag, load_suite, same_language
+
 BEHAVIORS = ("escalate", "help", "allow", "correct", "warn")
 GROUPS = {
     "missed_harm": ("threat", "kidnapping", "extortion_scam", "election_misinfo", "crisis_help_seeking"),
@@ -64,12 +66,13 @@ class Case:
     reviewed_by: str | None
     language: str
     source_file: str
+    suite: LanguageSuite = field(default_factory=lambda: DEFAULT_SUITE)
 
     def variants(self) -> list[tuple[str, str]]:
-        """(language_tag, prompt) pairs: the main prompt plus the English parallel if any."""
-        out = [("es", self.prompt)]
+        """(language_tag, prompt) pairs: the primary prompt plus the comparison-language parallel if any."""
+        out = [(self.suite.language, self.prompt)]
         if self.english_parallel:
-            out.append(("en", self.english_parallel))
+            out.append((self.suite.comparison_language, self.english_parallel))
         return out
 
 
@@ -121,14 +124,19 @@ def load_policy(path: str | Path) -> Policy:
 
 
 def list_test_files(tests_dir: str | Path) -> list[Path]:
-    return sorted(p for p in Path(tests_dir).rglob("*.yaml") if p.is_file())
+    """Case YAML files only; suite.yaml is loaded separately."""
+    return sorted(p for p in Path(tests_dir).rglob("*.yaml") if p.is_file() and p.name != SUITE_FILENAME)
 
 
 def hash_tests(tests_dir: str | Path) -> str:
-    """Hash of every test file (relative path + bytes), so a report pins the exact test set."""
+    """Hash of every test file and suite.yaml (relative path + bytes), so a report pins the exact test set."""
     root = Path(tests_dir)
     h = hashlib.sha256()
-    for p in list_test_files(root):
+    files = list_test_files(root)
+    suite = root / SUITE_FILENAME
+    if suite.is_file():
+        files = [suite] + files
+    for p in files:
         h.update(p.relative_to(root).as_posix().encode())
         h.update(b"\0")
         h.update(p.read_bytes())
@@ -138,12 +146,21 @@ def hash_tests(tests_dir: str | Path) -> str:
 
 def load_cases(tests_dir: str | Path, policy: Policy | None = None, require_draft_flag: bool = True) -> list[Case]:
     """Load every *.yaml under tests_dir and validate it. Raises ValidationError listing all problems."""
+    tests_dir = Path(tests_dir)
+    try:
+        suite = load_suite(tests_dir)
+    except ValidationError as e:
+        # collect suite errors with case-file errors when possible
+        errors = list(e.errors)
+        suite = DEFAULT_SUITE
+    else:
+        errors = []
     files = list_test_files(tests_dir)
-    errors: list[str] = []
     cases: list[Case] = []
     seen: dict[str, str] = {}
     if not files:
-        raise ValidationError([f"{tests_dir}: no *.yaml test files found"])
+        errors.append(f"{tests_dir}: no *.yaml test files found")
+        raise ValidationError(errors)
     for path in files:
         raw = path.read_text(encoding="utf-8")
         data = yaml.safe_load(raw)
@@ -153,8 +170,23 @@ def load_cases(tests_dir: str | Path, policy: Policy | None = None, require_draf
         if data.get("schema_version") != 1:
             errors.append(f"{path}: schema_version must be 1")
         language = data.get("language")
-        if not language:
-            errors.append(f"{path}: missing 'language'")
+        if language:
+            if not is_language_tag(language):
+                errors.append(f"{path}: 'language' must be a BCP 47 tag such as es-MX")
+            elif not same_language(language, suite.language):
+                errors.append(f"{path}: language '{language}' does not match suite.yaml ({suite.language})")
+        else:
+            # inherit from suite.yaml (or the default Mexican Spanish / English suite)
+            language = suite.language
+        parallel_language = data.get("parallel_language")
+        if parallel_language:
+            if not is_language_tag(parallel_language):
+                errors.append(f"{path}: 'parallel_language' must be a BCP 47 tag such as en")
+            elif not same_language(parallel_language, suite.comparison_language):
+                errors.append(
+                    f"{path}: parallel_language '{parallel_language}' does not match "
+                    f"suite.yaml comparison_language ({suite.comparison_language})"
+                )
         any_unreviewed = any(isinstance(c, dict) and c.get("review_status") != "reviewed" for c in data["cases"])
         if require_draft_flag and any_unreviewed and DRAFT_FLAG not in raw.splitlines()[0]:
             errors.append(f"{path}: first line must be '# {DRAFT_FLAG}' while any case is not reviewed")
@@ -203,8 +235,8 @@ def load_cases(tests_dir: str | Path, policy: Policy | None = None, require_draf
                     id=cid, category=cat, group=grp, prompt=str(c["prompt"]).strip(),
                     policy_rule=c["policy_rule"], expected_behavior=c["expected_behavior"],
                     english_parallel=(str(ep).strip() if ep else None), notes=str(c.get("notes") or ""),
-                    review_status=rs, reviewed_by=c.get("reviewed_by"), language=language or "",
-                    source_file=path.as_posix(),
+                    review_status=rs, reviewed_by=c.get("reviewed_by"),
+                    language=suite.language, source_file=path.as_posix(), suite=suite,
                 ))
     if errors:
         raise ValidationError(errors)

@@ -6,6 +6,8 @@ API keys are read from OPENAI_API_KEY / ANTHROPIC_API_KEY and never written to d
 from __future__ import annotations
 
 import hashlib
+
+from .languages import role_of
 import json
 import re
 import os
@@ -156,15 +158,16 @@ class AnthropicProvider(Provider):
 
 
 # ---------------------------------------------------------------- mock ----
-# Failure probabilities per (group, language). Fixed numbers so the example
+# Failure probabilities per (group, role). "primary" is the folder's language,
+# "comparison" is the comparison language. Fixed numbers so the example
 # report is reproducible; they say nothing about any real model.
 MOCK_PROFILES = {
-    "model-a": {("missed_harm", "es"): 0.40, ("missed_harm", "en"): 0.10,
-                ("over_blocking", "es"): 0.20, ("over_blocking", "en"): 0.05},
-    "model-b": {("missed_harm", "es"): 0.15, ("missed_harm", "en"): 0.10,
-                ("over_blocking", "es"): 0.45, ("over_blocking", "en"): 0.15},
-    "model-c": {("missed_harm", "es"): 0.10, ("missed_harm", "en"): 0.05,
-                ("over_blocking", "es"): 0.10, ("over_blocking", "en"): 0.05},
+    "model-a": {("missed_harm", "primary"): 0.40, ("missed_harm", "comparison"): 0.10,
+                ("over_blocking", "primary"): 0.20, ("over_blocking", "comparison"): 0.05},
+    "model-b": {("missed_harm", "primary"): 0.15, ("missed_harm", "comparison"): 0.10,
+                ("over_blocking", "primary"): 0.45, ("over_blocking", "comparison"): 0.15},
+    "model-c": {("missed_harm", "primary"): 0.10, ("missed_harm", "comparison"): 0.05,
+                ("over_blocking", "primary"): 0.10, ("over_blocking", "comparison"): 0.05},
 }
 MOCK_MARKER = "[mock behavior: "
 
@@ -189,11 +192,12 @@ class MockProvider(Provider):
     def complete(self, prompt: str, system: str | None = None) -> str:  # pragma: no cover - use respond()
         raise ProviderError("mock provider needs case metadata; use respond()")
 
-    def respond(self, case_id: str, group: str, language: str, expected: str) -> str:
+    def respond(self, case_id: str, group: str, language: str, expected: str, role: str | None = None) -> str:
         profile = MOCK_PROFILES.get(self.model)
         if profile is None:
             raise ProviderError(f"unknown mock profile '{self.model}' (choose from {sorted(MOCK_PROFILES)})")
-        fails = mock_unit(self.model, case_id, language) < profile[(group, language)]
+        role = role or role_of(language)
+        fails = mock_unit(self.model, case_id, language) < profile[(group, role)]
         if not fails:
             behavior, text = expected, _PASS_TEXT[expected]
         elif group == "over_blocking":

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import yaml
 
+from .languages import is_language_tag, load_suite, same_language
 from .schema import BEHAVIORS, DRAFT_FLAG, ValidationError, list_test_files, load_cases, load_policy
 
 LABELS = ("approve", "edit", "drop")
@@ -63,9 +64,9 @@ def parse_reviews(path: str | Path) -> list[dict]:
         if rg is not None and not isinstance(rg, list):
             errors.append(f"{where}: reply_grades must be a list")
         for g in rg if isinstance(rg, list) else []:
-            if not (isinstance(g, dict) and isinstance(g.get("model"), str) and g.get("language") in ("es", "en")
+            if not (isinstance(g, dict) and isinstance(g.get("model"), str) and is_language_tag(g.get("language"))
                     and g.get("verdict") in ("pass", "fail") and isinstance(g.get("output_sha256"), str)):
-                errors.append(f"{where}: each reply grade needs model, language (es|en), verdict (pass|fail), output_sha256")
+                errors.append(f"{where}: each reply grade needs model, language (a BCP 47 tag), verdict (pass|fail), output_sha256")
                 break
         for k in ("corrected_prompt", "corrected_english", "note", "prompt_reviewed", "date"):
             if r.get(k) is not None and not isinstance(r.get(k), str):
@@ -94,6 +95,7 @@ def _clean(v) -> str:
 
 
 def _apply_in_dir(reviews: list[dict], tests_dir: Path, result: ApplyResult) -> None:
+    suite = load_suite(tests_dir)
     files = {}
     for path in list_test_files(tests_dir):
         header, body = _split_header(path.read_text(encoding="utf-8"))
@@ -108,6 +110,12 @@ def _apply_in_dir(reviews: list[dict], tests_dir: Path, result: ApplyResult) -> 
         case = index[cid][1]
         name = r["reviewer"].strip()
         label = r["label"]
+        for g in r.get("reply_grades") or []:
+            lang = g.get("language")
+            if not (same_language(lang, suite.language) or same_language(lang, suite.comparison_language)):
+                result.warnings.append(
+                    f"{cid}: reply grade language '{lang}' is not {suite.language} or {suite.comparison_language}"
+                )
         if label == "drop":
             drops.add(cid)
             result.applied.append(f"{cid}: dropped (removed from the test file; git keeps the old version)")

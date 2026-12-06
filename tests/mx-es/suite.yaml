@@ -1,0 +1,5 @@
+# Language settings for this test folder. Reports and the dashboard use these names.
+language: es-MX
+language_name: Mexican Spanish
+comparison_language: en
+comparison_language_name: English

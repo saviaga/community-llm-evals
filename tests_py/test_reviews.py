@@ -26,7 +26,7 @@ def rv(case_id, label="approve", **kw):
 
 
 def case_dict(tests, cid):
-    for f in sorted(tests.glob("*.yaml")):
+    for f in sorted(f for f in tests.glob("*.yaml") if f.name != "suite.yaml"):
         for c in yaml.safe_load(f.read_text(encoding="utf-8"))["cases"]:
             if c["id"] == cid:
                 return c
@@ -36,6 +36,8 @@ def test_yaml_rewrite_is_stable_on_shipped_files(root):
     # the rewrite format matches the shipped files, so applying reviews produces minimal diffs
     from community_llm_evals.reviews import _dump, _split_header
     for f in (root / "tests" / "mx-es").glob("*.yaml"):
+        if f.name == "suite.yaml":
+            continue
         text = f.read_text(encoding="utf-8")
         header, body = _split_header(text)
         assert header + _dump(yaml.safe_load(body)) == text, f.name
@@ -190,7 +192,7 @@ def test_reply_grades_are_saved_to_the_labels_file(work):
 
 
 def test_reply_grades_validation_and_dry_run(work):
-    bad = write_reviews(work / "bad.json", [rv("fx-threat-001", reply_grades=[{"model": "m", "language": "fr", "verdict": "pass", "output_sha256": "x"}])])
+    bad = write_reviews(work / "bad.json", [rv("fx-threat-001", reply_grades=[{"model": "m", "language": "spanish", "verdict": "pass", "output_sha256": "x"}])])
     with pytest.raises(ValidationError):
         parse_reviews(bad)
     labels = work / "labels.json"
@@ -210,9 +212,9 @@ def test_end_to_end_grades_feed_the_report(work, root):
     cases = load_cases(tests, policy)
     run_dir = run_builtin(cases, policy, ["mock:model-c"], ["mock:judge-a", "mock:judge-b"], tests, work / "runs")
     _, records = read_run(run_dir)
-    pick = [r for r in records if r["language"] == "es" and r["pass"] is not None][:6]
-    assert pick, "need at least one graded Spanish reply"
-    grades = [{"model": r["model"], "language": "es", "verdict": "pass" if r["pass"] else "fail",
+    pick = [r for r in records if r["language"] not in ("en",) and r["pass"] is not None][:6]
+    assert pick, "need at least one graded primary-language reply"
+    grades = [{"model": r["model"], "language": r["language"], "verdict": "pass" if r["pass"] else "fail",
                "output_sha256": output_sha256(r["output"])} for r in pick]
     by_case = {}
     for r, g in zip(pick, grades):
