@@ -1,0 +1,42 @@
+cff-version: 1.2.0
+message: "If you use this software or its test cases, please cite it as below."
+title: "community-llm-evals: community-written tests for how LLMs handle high-stakes moments"
+type: software
+authors:
+  - family-names: Flores-Saviaga
+    given-names: Claudia
+    orcid: "https://orcid.org/0000-0002-1727-0600"
+version: 0.1.0
+date-released: 2026-12-06
+license: Apache-2.0
+repository-code: "https://github.com/saviaga/community-llm-evals"
+keywords:
+  - LLM evaluation
+  - AI safety
+  - guardrails
+  - multilingual
+  - Mexican Spanish
+  - community
+references:
+  - type: conference-paper
+    title: "Guardrailing in Context: How Agentic Behavior with Policy Design Protects Users in Context"
+    authors:
+      - family-names: Pakzad
+        given-names: Roya
+      - family-names: Nissani
+        given-names: Daniel
+      - family-names: Mushro
+        given-names: Lauren
+      - family-names: Flores-Saviaga
+        given-names: Claudia
+        orcid: "https://orcid.org/0000-0002-1727-0600"
+      - family-names: Kazlas
+        given-names: Tanas
+    year: 2026
+    conference:
+      name: "NeurIPS 2026 Workshop on Trustworthy AI for Good (AI4GOOD)"
+    notes: "Workshop paper"
+    identifiers:
+      - type: other
+        value: "arXiv:2612.02844"
+    url: "https://arxiv.org/abs/2612.02844"

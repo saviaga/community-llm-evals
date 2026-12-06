@@ -1,0 +1,28 @@
+# Settings for `cle`. Command-line flags override these.
+policy: policy/example-policy.yaml
+tests: tests/mx-es
+
+# Models to compare. Replace these example IDs with the exact models you want to test.
+# Format: openai:<model-id> or anthropic:<model-id>. Keys come from the
+# OPENAI_API_KEY and ANTHROPIC_API_KEY environment variables.
+# For an offline try-out use:
+#   cle run --models mock:model-a mock:model-b mock:model-c --judges mock:judge-a mock:judge-b
+models:
+  - openai:gpt-6.2-sol
+  - anthropic:claude-sonnet-5-5
+
+# The graders (judges). Use two from different providers: if one refuses to grade a reply, the other's
+# verdict is used and the reply is flagged "single grader"; if both refuse, it needs human review.
+# Ideally a judge is not one of the models being compared; see docs/judging.md.
+judges:
+  - openai:gpt-6.2-sol
+  - anthropic:claude-opus-5-5
+
+# Human grades of model replies (written by `cle apply-reviews`; used to score the graders).
+labels: labels/human-grades.json
+
+# Optional: a system prompt file, to test an assistant as you deploy it.
+system_prompt_file: null
+# 0 where the model accepts a temperature setting; if a model rejects it, `cle` retries without it and
+# records that in the run metadata. Set to null to use each model's default.
+temperature: 0
